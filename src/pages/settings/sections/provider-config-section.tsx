@@ -16,12 +16,13 @@ export function ProviderConfigSection({ t, settings }: { t: TFunc; settings: Set
         <h2 className="text-base font-semibold text-text mb-1">{t('integration.llmProviderConfig')}</h2>
         <p className="text-xs text-muted mb-4">{t('integration.llmProviderConfigDesc')}</p>
         <div className="space-y-3">
-          {LLM_API_PROVIDERS.map(provider => (
+          {LLM_API_PROVIDERS.filter(p => p !== 'openai-compatible').map(provider => (
             <ApiProviderCard key={provider} provider={provider} t={t} />
           ))}
           <ClaudeCodeCard t={t} />
           <OllamaCard t={t} />
           <VllmCard t={t} />
+          <OpenaiCompatibleCard t={t} />
         </div>
       </div>
       <div>
@@ -594,6 +595,234 @@ function VllmCard({ t }: { t: TFunc }) {
             {testResult.ok
               ? `${t('vllm.connected')} (${testResult.model_count} models)`
               : `${t('vllm.connectionFailed')}: ${testResult.error}`}
+          </span>
+        )}
+      </div>
+
+      {message && (
+        <p className={`text-xs ${message.type === 'error' ? 'text-error' : 'text-accent'}`}>
+          {message.text}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function OpenaiCompatibleCard({ t }: { t: TFunc }) {
+  const { data: prefs, mutate: mutatePrefs } = useSWR<Record<string, string | null>>(
+    '/api/settings/preferences',
+    fetcher,
+    { revalidateOnFocus: false },
+  )
+  const { data: keyStatus, mutate: mutateKeyStatus } = useSWR<{ configured: boolean }>(
+    '/api/settings/api-keys/openai-compatible',
+    fetcher,
+    { revalidateOnFocus: false },
+  )
+
+  const savedBaseUrl = prefs?.['openai-compatible.base_url'] || ''
+  const savedHeadersJson = prefs?.['openai-compatible.custom_headers'] || ''
+  const isConfigured = keyStatus?.configured
+
+  const [baseUrlInput, setBaseUrlInput] = useState('')
+  const [apiKeyInput, setApiKeyInput] = useState('')
+  const [headers, setHeaders] = useState<Array<{ key: string; value: string }>>([])
+  const [saving, setSaving] = useState(false)
+  const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null)
+  const [testing, setTesting] = useState(false)
+  const [testResult, setTestResult] = useState<{ ok: boolean; model_count?: number; error?: string } | null>(null)
+
+  // Sync inputs with saved values on first load
+  const [initialized, setInitialized] = useState(false)
+  useEffect(() => {
+    if (!prefs || initialized) return
+    setBaseUrlInput(prefs['openai-compatible.base_url'] || '')
+    const headersRaw = prefs['openai-compatible.custom_headers'] || ''
+    if (headersRaw) {
+      try {
+        const parsed = JSON.parse(headersRaw)
+        setHeaders(Object.entries(parsed).map(([key, value]) => ({ key, value: String(value) })))
+      } catch { /* ignore invalid JSON */ }
+    }
+    setInitialized(true)
+  }, [prefs, initialized])
+
+  function showMessage(text: string, type: 'success' | 'error') {
+    setMessage({ text, type })
+    setTimeout(() => setMessage(null), 3000)
+  }
+
+  function headersToJson(h: Array<{ key: string; value: string }>): string {
+    if (h.length === 0) return ''
+    const obj: Record<string, string> = {}
+    for (const { key, value } of h) { if (key) obj[key] = value }
+    return JSON.stringify(obj)
+  }
+
+  const handleSave = useCallback(async () => {
+    if (saving) return
+    setSaving(true)
+    try {
+      const promises: Promise<any>[] = [
+        apiPatch('/api/settings/preferences', {
+          'openai-compatible.base_url': baseUrlInput || '',
+          'openai-compatible.custom_headers': headersToJson(headers),
+        }),
+      ]
+      if (apiKeyInput) {
+        promises.push(apiPost('/api/settings/api-keys/openai-compatible', { apiKey: apiKeyInput }))
+      }
+      await Promise.all(promises)
+      void mutatePrefs()
+      void mutateKeyStatus()
+      setApiKeyInput('')
+      showMessage(t('openaiCompatible.baseUrlSaved'), 'success')
+    } catch (err: unknown) {
+      showMessage(err instanceof Error ? err.message : 'Save failed', 'error')
+    } finally {
+      setSaving(false)
+    }
+  }, [saving, baseUrlInput, apiKeyInput, headers, mutatePrefs, mutateKeyStatus, t])
+
+  const handleDeleteKey = useCallback(async () => {
+    if (saving) return
+    setSaving(true)
+    try {
+      await apiPost('/api/settings/api-keys/openai-compatible', { apiKey: '' })
+      void mutateKeyStatus()
+      showMessage(t('openaiCompatible.apiKeyDeleted'), 'success')
+    } catch (err: unknown) {
+      showMessage(err instanceof Error ? err.message : 'Delete failed', 'error')
+    } finally {
+      setSaving(false)
+    }
+  }, [saving, mutateKeyStatus, t])
+
+  const handleTest = useCallback(async () => {
+    if (testing) return
+    setTesting(true)
+    setTestResult(null)
+    try {
+      const res = await fetcher('/api/settings/openai-compatible/status') as { ok: boolean; model_count?: number; error?: string }
+      setTestResult(res)
+    } catch {
+      setTestResult({ ok: false, error: 'Request failed' })
+    } finally {
+      setTesting(false)
+    }
+  }, [testing])
+
+  const removeHeader = useCallback((index: number) => {
+    setHeaders(prev => prev.filter((_, i) => i !== index))
+  }, [])
+
+  const currentHeadersJson = headersToJson(headers)
+  const hasChanges = baseUrlInput !== savedBaseUrl || currentHeadersJson !== (savedHeadersJson || '') || !!apiKeyInput
+
+  return (
+    <div className="p-3 rounded-lg bg-bg-card border border-border min-h-[3rem] space-y-2">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <span className={`w-2 h-2 rounded-full shrink-0 ${testResult?.ok ? 'bg-success' : savedBaseUrl ? 'bg-warning' : 'bg-muted'}`} />
+          <span className="text-sm font-medium text-text select-none">{t('provider.openaiCompatible')}</span>
+        </div>
+        {isConfigured && (
+          <button
+            type="button"
+            onClick={handleDeleteKey}
+            disabled={saving}
+            className="px-3 py-1 text-xs rounded-lg border border-border text-muted hover:text-text hover:bg-hover transition-colors disabled:opacity-50 select-none"
+          >
+            {t('chat.apiKeyDelete')}
+          </button>
+        )}
+      </div>
+
+      <FormField label={t('openaiCompatible.baseUrl')} hint={t('openaiCompatible.baseUrlDesc')} compact>
+        <Input
+          type="text"
+          value={baseUrlInput}
+          onChange={e => setBaseUrlInput(e.target.value)}
+          placeholder={t('openaiCompatible.baseUrlPlaceholder')}
+          className="py-1.5"
+        />
+      </FormField>
+
+      <FormField label={t('chat.apiKey')} compact>
+        <Input
+          type="password"
+          value={apiKeyInput}
+          onChange={e => setApiKeyInput(e.target.value)}
+          placeholder={isConfigured ? '••••••••' : '...'}
+          className="py-1.5"
+        />
+      </FormField>
+
+      <div>
+        <div className="flex items-center gap-2 mb-1.5">
+          <span className="text-xs font-medium text-text select-none">{t('openaiCompatible.customHeaders')}</span>
+          <span className="text-[11px] text-muted select-none">{t('openaiCompatible.customHeadersDesc')}</span>
+        </div>
+
+        {headers.map((h, i) => (
+          <div key={i} className="flex items-center gap-1.5 mb-1">
+            <Input
+              type="text"
+              value={h.key}
+              onChange={e => setHeaders(prev => prev.map((item, j) => j === i ? { ...item, key: e.target.value } : item))}
+              placeholder={t('ollama.headerKey')}
+              className="w-[200px] py-1 text-xs"
+            />
+            <Input
+              type="text"
+              value={h.value}
+              onChange={e => setHeaders(prev => prev.map((item, j) => j === i ? { ...item, value: e.target.value } : item))}
+              placeholder={t('ollama.headerValue')}
+              className="flex-1 py-1 text-xs"
+            />
+            <button
+              type="button"
+              onClick={() => removeHeader(i)}
+              className="px-1.5 py-1 text-xs text-muted hover:text-error transition-colors select-none shrink-0"
+            >
+              ×
+            </button>
+          </div>
+        ))}
+
+        <button
+          type="button"
+          onClick={() => setHeaders(prev => [...prev, { key: '', value: '' }])}
+          className="px-2 py-1 text-xs rounded border border-border text-muted hover:text-text hover:bg-hover transition-colors select-none"
+        >
+          + {t('ollama.addHeader')}
+        </button>
+      </div>
+
+      <div className="flex items-center gap-2">
+        {hasChanges && (
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={saving}
+            className="px-3 py-1.5 text-xs font-medium rounded-lg bg-accent text-accent-text hover:opacity-90 transition-opacity disabled:opacity-50 select-none shrink-0"
+          >
+            {saving ? '...' : t('settings.save')}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={handleTest}
+          disabled={testing}
+          className="px-3 py-1.5 text-xs rounded-lg border border-border text-muted hover:text-text hover:bg-hover transition-colors disabled:opacity-50 select-none"
+        >
+          {testing ? t('openaiCompatible.testing') : t('openaiCompatible.testConnection')}
+        </button>
+        {testResult && (
+          <span className={`text-xs ${testResult.ok ? 'text-accent' : 'text-error'}`}>
+            {testResult.ok
+              ? `${t('openaiCompatible.connected')} (${testResult.model_count} models)`
+              : `${t('openaiCompatible.connectionFailed')}: ${testResult.error}`}
           </span>
         )}
       </div>

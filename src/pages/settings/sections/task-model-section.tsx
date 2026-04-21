@@ -36,19 +36,28 @@ export function TaskModelSection({ settings, t }: { settings: Settings; t: TFunc
   const anthropicKey = useSWR<{ configured: boolean }>(`/api/settings/api-keys/anthropic`, fetcher, SWR_KEY_OPTS)
   const geminiKey = useSWR<{ configured: boolean }>(`/api/settings/api-keys/gemini`, fetcher, SWR_KEY_OPTS)
   const openaiKey = useSWR<{ configured: boolean }>(`/api/settings/api-keys/openai`, fetcher, SWR_KEY_OPTS)
+  const openaiCompatibleKey = useSWR<{ configured: boolean }>(`/api/settings/api-keys/openai-compatible`, fetcher, SWR_KEY_OPTS)
   const googleTranslateKey = useSWR<{ configured: boolean }>(`/api/settings/api-keys/google-translate`, fetcher, SWR_KEY_OPTS)
   const deeplKey = useSWR<{ configured: boolean }>(`/api/settings/api-keys/deepl`, fetcher, SWR_KEY_OPTS)
   const { data: claudeCodeStatus } = useSWR<{ loggedIn?: boolean; error?: string }>(
     '/api/chat/claude-code-status', fetcher, SWR_KEY_OPTS,
   )
 
-  const llmKeyStatuses = [anthropicKey, geminiKey, openaiKey]
+  const llmKeyStatuses = [anthropicKey, geminiKey, openaiKey, openaiCompatibleKey]
   const translateKeyStatuses = [googleTranslateKey, deeplKey]
 
   const claudeCodeReady = !!claudeCodeStatus?.loggedIn
+  const { data: prefs } = useSWR<Record<string, string | null>>('/api/settings/preferences', fetcher, SWR_KEY_OPTS)
+  const openaiCompatibleReady = !!prefs?.['openai-compatible.base_url']
   const configuredKeys = useMemo(() => {
     const map: Record<string, boolean> = {}
-    LLM_API_PROVIDERS.forEach((p, i) => { map[p] = !!llmKeyStatuses[i].data?.configured })
+    LLM_API_PROVIDERS.forEach((p, i) => {
+      if (p === 'openai-compatible') {
+        map[p] = openaiCompatibleReady
+      } else {
+        map[p] = !!llmKeyStatuses[i].data?.configured
+      }
+    })
     TRANSLATE_SERVICE_PROVIDERS.forEach((p, i) => { map[p] = !!translateKeyStatuses[i].data?.configured })
     map['claude-code'] = claudeCodeReady
     map['ollama'] = true  // Ollama requires no API key; always available
@@ -57,11 +66,11 @@ export function TaskModelSection({ settings, t }: { settings: Settings; t: TFunc
     // Recompute only when any key's configured status changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    anthropicKey.data?.configured, geminiKey.data?.configured, openaiKey.data?.configured,
-    googleTranslateKey.data?.configured, deeplKey.data?.configured, claudeCodeReady,
+    anthropicKey.data?.configured, geminiKey.data?.configured, openaiKey.data?.configured, openaiCompatibleKey.data?.configured,
+    googleTranslateKey.data?.configured, deeplKey.data?.configured, claudeCodeReady, openaiCompatibleReady,
   ])
-  // Ollama/vLLM requires no API key, so the task section is always enabled when they are available.
-  const hasAnyLlmKey = LLM_API_PROVIDERS.some(p => configuredKeys[p]) || claudeCodeReady || configuredKeys['ollama'] || configuredKeys['vllm']
+  // Ollama/vLLM/OpenAI Compatible requires no API key (or handled separately), so the task section is always enabled when they are available.
+  const hasAnyLlmKey = LLM_API_PROVIDERS.some(p => configuredKeys[p]) || claudeCodeReady || configuredKeys['ollama'] || configuredKeys['vllm'] || openaiCompatibleReady
   const hasAnyTranslateKey = TRANSLATE_SERVICE_PROVIDERS.some(p => configuredKeys[p])
   const hasAnyKey = hasAnyLlmKey || hasAnyTranslateKey
   const keysLoading = llmKeyStatuses.some(s => !s.data) || translateKeyStatuses.some(s => !s.data)
@@ -73,7 +82,7 @@ export function TaskModelSection({ settings, t }: { settings: Settings; t: TFunc
       setProvider: (v) => {
         settings.setChatProvider(v)
         // Ollama/vLLM models are dynamic; don't set a default (auto-selected by ModelSelect)
-        if (v !== 'ollama' && v !== 'vllm') settings.setChatModel(DEFAULT_MODELS[v] || DEFAULT_MODELS.anthropic)
+        if (v !== 'ollama' && v !== 'vllm' && v !== 'openai-compatible') settings.setChatModel(DEFAULT_MODELS[v] || DEFAULT_MODELS.anthropic)
         else settings.setChatModel('')
       },
       modelValue: settings.chatModel || '',
@@ -85,7 +94,7 @@ export function TaskModelSection({ settings, t }: { settings: Settings; t: TFunc
       providerValue: settings.summaryProvider || '',
       setProvider: (v) => {
         settings.setSummaryProvider(v)
-        if (v !== 'ollama' && v !== 'vllm') settings.setSummaryModel(DEFAULT_MODELS[v] || DEFAULT_MODELS.anthropic)
+        if (v !== 'ollama' && v !== 'vllm' && v !== 'openai-compatible') settings.setSummaryModel(DEFAULT_MODELS[v] || DEFAULT_MODELS.anthropic)
         else settings.setSummaryModel('')
       },
       modelValue: settings.summaryModel || '',
@@ -97,7 +106,7 @@ export function TaskModelSection({ settings, t }: { settings: Settings; t: TFunc
       providerValue: settings.translateProvider || '',
       setProvider: (v) => {
         settings.setTranslateProvider(v)
-        if (v !== 'ollama' && v !== 'vllm') settings.setTranslateModel(DEFAULT_MODELS[v] || DEFAULT_MODELS.anthropic)
+        if (v !== 'ollama' && v !== 'vllm' && v !== 'openai-compatible') settings.setTranslateModel(DEFAULT_MODELS[v] || DEFAULT_MODELS.anthropic)
         else settings.setTranslateModel('')
       },
       modelValue: settings.translateModel || '',
@@ -265,6 +274,13 @@ function ModelSelect({ provider, modelValue, setModel, t }: { provider: string; 
     { revalidateOnFocus: false },
   )
 
+  // OpenAI Compatible: fetch dynamic model list
+  const { data: openaiCompatibleModels } = useSWR<{ models: Array<{ name: string }> }>(
+    provider === 'openai-compatible' ? '/api/settings/openai-compatible/models' : null,
+    fetcher,
+    { revalidateOnFocus: false },
+  )
+
   // Auto-select first Ollama model when switching to ollama and no model is set
   useEffect(() => {
     if (provider === 'ollama' && ollamaModels?.models?.length && !modelValue) {
@@ -278,6 +294,13 @@ function ModelSelect({ provider, modelValue, setModel, t }: { provider: string; 
       setModel(vllmModels.models[0].name)
     }
   }, [provider, vllmModels, modelValue, setModel])
+
+  // Auto-select first OpenAI Compatible model when switching and no model is set
+  useEffect(() => {
+    if (provider === 'openai-compatible' && openaiCompatibleModels?.models?.length && !modelValue) {
+      setModel(openaiCompatibleModels.models[0].name)
+    }
+  }, [provider, openaiCompatibleModels, modelValue, setModel])
 
   if (!provider) {
     return (
@@ -327,6 +350,36 @@ function ModelSelect({ provider, modelValue, setModel, t }: { provider: string; 
         <Select disabled>
           <SelectTrigger>
             <SelectValue placeholder={t('vllm.noModels')} />
+          </SelectTrigger>
+          <SelectContent />
+        </Select>
+      )
+    }
+    return (
+      <Select value={modelValue || undefined} onValueChange={setModel}>
+        <SelectTrigger>
+          <SelectValue placeholder={t('integration.selectModel')} />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectGroup>
+            {models.map(m => (
+              <SelectItem key={m.name} value={m.name}>
+                {m.name}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+    )
+  }
+
+  if (provider === 'openai-compatible') {
+    const models = openaiCompatibleModels?.models || []
+    if (models.length === 0) {
+      return (
+        <Select disabled>
+          <SelectTrigger>
+            <SelectValue placeholder={t('openaiCompatible.connectionFailed')} />
           </SelectTrigger>
           <SelectContent />
         </Select>

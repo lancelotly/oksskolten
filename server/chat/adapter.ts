@@ -38,6 +38,11 @@ export async function runChatTurn(provider: string, params: ChatTurnParams): Pro
     const { getVllmClient } = await import('../providers/llm/vllm.js')
     return runOpenAITurn(params, getVllmClient())
   }
+  if (provider === 'openai-compatible') {
+    const { runOpenAITurn } = await import('./adapter-openai.js')
+    const { getOpenaiCompatibleClient } = await import('../providers/llm/openai-compatible.js')
+    return runOpenAITurn(params, getOpenaiCompatibleClient() ?? undefined)
+  }
   if (provider === 'openai') {
     const { runOpenAITurn } = await import('./adapter-openai.js')
     return runOpenAITurn(params)

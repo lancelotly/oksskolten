@@ -686,6 +686,7 @@ const dict = {
   'provider.claudeCode': { ja: 'Claude Code', en: 'Claude Code' },
   'provider.ollama': { ja: 'Ollama', en: 'Ollama' },
   'provider.vllm': { ja: 'vLLM', en: 'vLLM' },
+  'provider.openaiCompatible': { ja: 'OpenAI 互換 API', en: 'OpenAI Compatible' },
   'provider.googleTranslate': { ja: 'Google Translate', en: 'Google Translate' },
   'provider.deepl': { ja: 'DeepL', en: 'DeepL' },
   'ollama.baseUrl': { ja: 'Ollama サーバー URL', en: 'Ollama Server URL' },
@@ -703,6 +704,20 @@ const dict = {
   'ollama.headerValue': { ja: '値', en: 'Value' },
   'ollama.addHeader': { ja: '追加', en: 'Add' },
   'ollama.headersSaved': { ja: 'カスタムヘッダーを保存しました', en: 'Custom headers saved' },
+
+  // OpenAI Compatible
+  'openaiCompatible.baseUrl': { ja: 'API ベース URL', en: 'API Base URL' },
+  'openaiCompatible.baseUrlDesc': { ja: 'OpenAI 互換 API（OpenRouter 等）のベース URL を設定', en: 'Set the base URL for OpenAI-compatible API (e.g. OpenRouter)' },
+  'openaiCompatible.baseUrlPlaceholder': { ja: 'https://openrouter.ai/api/v1', en: 'https://openrouter.ai/api/v1' },
+  'openaiCompatible.baseUrlSaved': { ja: 'API 設定を保存しました', en: 'API settings saved' },
+  'openaiCompatible.testConnection': { ja: '接続テスト', en: 'Test Connection' },
+  'openaiCompatible.testing': { ja: 'テスト中...', en: 'Testing...' },
+  'openaiCompatible.connected': { ja: '接続成功', en: 'Connected' },
+  'openaiCompatible.connectionFailed': { ja: '接続失敗', en: 'Connection failed' },
+  'openaiCompatible.apiKeySaved': { ja: 'API キーを保存しました', en: 'API key saved' },
+  'openaiCompatible.apiKeyDeleted': { ja: 'API キーを削除しました', en: 'API key deleted' },
+  'openaiCompatible.customHeaders': { ja: 'カスタムヘッダー', en: 'Custom Headers' },
+  'openaiCompatible.customHeadersDesc': { ja: 'リクエストに含める追加のヘッダー', en: 'Additional headers to include in requests' },
 
   // vLLM
   'vllm.baseUrl': { ja: 'vLLM サーバー URL', en: 'vLLM Server URL' },
@@ -770,6 +785,10 @@ const dict = {
     ja: 'DeepL API キーが設定されていません。',
     en: 'DeepL API key is not configured.',
   },
+  'error.openaiCompatibleBaseUrlNotSet': {
+    ja: 'OpenAI 互換 API のベース URL が設定されていません。',
+    en: 'OpenAI Compatible API base URL is not configured.',
+  },
   'error.summarizationFailed': {
     ja: '要約に失敗しました。しばらくしてから再度お試しください。',
     en: 'Summarization failed. Please try again later.',
@@ -824,6 +843,7 @@ const errorCodeMap: Record<string, MessageKey> = {
   OPENAI_KEY_NOT_SET: 'error.openaiKeyNotSet',
   GOOGLE_TRANSLATE_KEY_NOT_SET: 'error.googleTranslateKeyNotSet',
   DEEPL_KEY_NOT_SET: 'error.deeplKeyNotSet',
+  OPENAI_COMPATIBLE_BASE_URL_NOT_SET: 'error.openaiCompatibleBaseUrlNotSet',
   SUMMARIZATION_FAILED: 'error.summarizationFailed',
   TRANSLATION_FAILED: 'error.translationFailed',
 }
